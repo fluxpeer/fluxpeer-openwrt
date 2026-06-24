@@ -1,0 +1,36 @@
+{
+  "luci-app-fluxpeer": {
+    "description": "Grant access to the fluxpeer LuCI application",
+    "read": {
+      "ubus": {
+        "fluxpeer": [
+          "status",
+          "subnets",
+          "routes",
+          "log"
+        ]
+      },
+      "uci": [
+        "fluxpeer",
+        "network"
+      ]
+    },
+    "write": {
+      "ubus": {
+        "fluxpeer": [
+          "join",
+          "leave",
+          "up",
+          "down",
+          "advertise",
+          "unadvertise",
+          "exit",
+          "selftest"
+        ]
+      },
+      "uci": [
+        "fluxpeer"
+      ]
+    }
+  }
+}

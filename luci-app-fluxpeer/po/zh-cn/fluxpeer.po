@@ -1,0 +1,190 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-fluxpeer\n"
+"PO-Revision-Date: 2026-06-24 00:00+0000\n"
+"Last-Translator: fluxpeer\n"
+"Language-Team: Chinese (Simplified)\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "fluxpeer"
+msgstr "fluxpeer"
+
+msgid "Overview"
+msgstr "概览"
+
+msgid "Subnets"
+msgstr "子网"
+
+msgid "State"
+msgstr "状态"
+
+msgid "Up"
+msgstr "启动"
+
+msgid "Joined, down"
+msgstr "已入网，未运行"
+
+msgid "Not joined"
+msgstr "未入网"
+
+msgid "Network"
+msgstr "网络"
+
+msgid "Overlay"
+msgstr "覆盖地址"
+
+msgid "Device"
+msgstr "设备"
+
+msgid "Request failed"
+msgstr "请求失败"
+
+msgid "Router name"
+msgstr "路由器名称"
+
+msgid "Join"
+msgstr "加入"
+
+msgid "Invite token is required."
+msgstr "请输入邀请令牌。"
+
+msgid "Join request submitted."
+msgstr "加入请求已提交。"
+
+msgid "Invite token"
+msgstr "邀请令牌"
+
+msgid "Device name"
+msgstr "设备名称"
+
+msgid "Down"
+msgstr "停止"
+
+msgid "Leave"
+msgstr "离开"
+
+msgid "Service start requested."
+msgstr "已请求启动服务。"
+
+msgid "Service stop requested."
+msgstr "已请求停止服务。"
+
+msgid "Leave this mesh on this router?"
+msgstr "要让此路由器离开该 mesh 吗？"
+
+msgid "Leave request submitted."
+msgstr "离开请求已提交。"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Field"
+msgstr "字段"
+
+msgid "Value"
+msgstr "值"
+
+msgid "No status available."
+msgstr "暂无状态。"
+
+msgid "Peers"
+msgstr "对端"
+
+msgid "Public key"
+msgstr "公钥"
+
+msgid "Endpoint"
+msgstr "端点"
+
+msgid "Transport"
+msgstr "传输"
+
+msgid "Handshake"
+msgstr "握手"
+
+msgid "Rx / Tx"
+msgstr "接收 / 发送"
+
+msgid "No peers reported."
+msgstr "暂无对端。"
+
+msgid "Firewall self-test"
+msgstr "防火墙自检"
+
+msgid "Self-test completed."
+msgstr "自检已完成。"
+
+msgid "Diagnostics"
+msgstr "诊断"
+
+msgid "No log entries."
+msgstr "暂无日志。"
+
+msgid "Mesh subnet router"
+msgstr "Mesh 子网路由器"
+
+msgid "No advertised subnets configured."
+msgstr "尚未配置播发子网。"
+
+msgid "Unadvertise"
+msgstr "取消播发"
+
+msgid "Subnet removed."
+msgstr "子网已移除。"
+
+msgid "Advertise"
+msgstr "播发"
+
+msgid "Subnet advertised."
+msgstr "子网已播发。"
+
+msgid "Advertised"
+msgstr "已播发"
+
+msgid "Not advertised"
+msgstr "未播发"
+
+msgid "Subnet prefix is required."
+msgstr "请输入子网前缀。"
+
+msgid "Advertise subnet"
+msgstr "播发子网"
+
+msgid "CIDR"
+msgstr "CIDR"
+
+msgid "Enable exit node"
+msgstr "启用出口节点"
+
+msgid "Exit-node flag enabled."
+msgstr "出口节点标记已启用。"
+
+msgid "Disable exit node"
+msgstr "禁用出口节点"
+
+msgid "Exit-node flag disabled."
+msgstr "出口节点标记已禁用。"
+
+msgid "Exit node"
+msgstr "出口节点"
+
+msgid "Advertised LAN routes and route approval state"
+msgstr "已播发的 LAN 路由和审批状态"
+
+msgid "Advertised subnets"
+msgstr "已播发子网"
+
+msgid "Source"
+msgstr "来源"
+
+msgid "Broadcast"
+msgstr "播发"
+
+msgid "Approval"
+msgstr "审批"
+
+msgid "Action"
+msgstr "操作"

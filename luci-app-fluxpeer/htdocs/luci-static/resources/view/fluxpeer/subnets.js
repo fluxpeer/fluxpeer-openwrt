@@ -1,0 +1,342 @@
+'use strict';
+'require view';
+'require rpc';
+'require ui';
+'require uci';
+
+var callStatus = rpc.declare({
+	object: 'fluxpeer',
+	method: 'status',
+	expect: { '': {} }
+});
+
+var callSubnets = rpc.declare({
+	object: 'fluxpeer',
+	method: 'subnets',
+	expect: { '': {} }
+});
+
+var callRoutes = rpc.declare({
+	object: 'fluxpeer',
+	method: 'routes',
+	expect: { '': {} }
+});
+
+var callAdvertise = rpc.declare({
+	object: 'fluxpeer',
+	method: 'advertise',
+	params: [ 'prefix', 'device_id' ],
+	expect: { '': {} }
+});
+
+var callUnadvertise = rpc.declare({
+	object: 'fluxpeer',
+	method: 'unadvertise',
+	params: [ 'prefix' ],
+	expect: { '': {} }
+});
+
+var callExit = rpc.declare({
+	object: 'fluxpeer',
+	method: 'exit',
+	params: [ 'enabled' ],
+	expect: { '': {} }
+});
+
+function asArray(value) {
+	if (!value)
+		return [];
+	if (Array.isArray(value))
+		return value;
+	return [ value ];
+}
+
+function pick(obj, keys, fallback) {
+	var i, v;
+
+	if (!obj)
+		return fallback;
+	for (i = 0; i < keys.length; i++) {
+		v = obj[keys[i]];
+		if (v !== null && v !== undefined && v !== '')
+			return v;
+	}
+	return fallback;
+}
+
+function statusPayload(status) {
+	if (!status)
+		return {};
+	if (status.status)
+		return status.status;
+	if (status.result)
+		return status.result;
+	return status;
+}
+
+function deviceId(status) {
+	var payload = statusPayload(status);
+	return pick(payload, [ 'device_id', 'device', 'node_id', 'id' ], '');
+}
+
+function subnetList(data) {
+	var raw = data && (data.subnets || data.result || data.prefixes || []);
+
+	return asArray(raw).map(function(item) {
+		if (typeof item === 'string')
+			return { prefix: item, advertised: true, source: 'uci' };
+		return {
+			prefix: pick(item, [ 'prefix', 'cidr', 'subnet' ], ''),
+			advertised: item.advertised !== false,
+			source: pick(item, [ 'source', 'interface', 'ifname' ], '-')
+		};
+	}).filter(function(item) {
+		return !!item.prefix;
+	});
+}
+
+function ipv4ToNumber(ip) {
+	var parts = String(ip || '').split('.');
+	var n = 0;
+	var i, p;
+
+	if (parts.length !== 4)
+		return null;
+	for (i = 0; i < 4; i++) {
+		p = Number(parts[i]);
+		if (!isFinite(p) || p < 0 || p > 255)
+			return null;
+		n = (n << 8) + p;
+	}
+	return n >>> 0;
+}
+
+function numberToIpv4(n) {
+	return [
+		(n >>> 24) & 255,
+		(n >>> 16) & 255,
+		(n >>> 8) & 255,
+		n & 255
+	].join('.');
+}
+
+function prefixFromNetmask(mask) {
+	var n = ipv4ToNumber(mask);
+	var bits = 0;
+	var seenZero = false;
+	var i;
+
+	if (n === null)
+		return null;
+	for (i = 31; i >= 0; i--) {
+		if ((n & (1 << i)) !== 0) {
+			if (seenZero)
+				return null;
+			bits++;
+		} else {
+			seenZero = true;
+		}
+	}
+	return bits;
+}
+
+function localSubnets() {
+	var sections = uci.sections('network', 'interface') || [];
+	var out = [];
+	var seen = {};
+
+	sections.forEach(function(section) {
+		var ipaddr = asArray(section.ipaddr);
+		var netmask = asArray(section.netmask);
+		var ifname = section.device || section.ifname || section['.name'] || '-';
+
+		ipaddr.forEach(function(ip, i) {
+			var prefix = prefixFromNetmask(netmask[i] || netmask[0] || '255.255.255.0');
+			var addr = ipv4ToNumber(ip);
+			var mask, cidr;
+
+			if (addr === null || prefix === null)
+				return;
+			mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+			cidr = numberToIpv4((addr & mask) >>> 0) + '/' + prefix;
+			if (seen[cidr])
+				return;
+			seen[cidr] = true;
+			out.push({ prefix: cidr, advertised: false, source: ifname });
+		});
+	});
+
+	return out;
+}
+
+function mergeSubnets(local, configured) {
+	var byPrefix = {};
+	var out = [];
+
+	local.forEach(function(item) {
+		byPrefix[item.prefix] = item;
+		out.push(item);
+	});
+	configured.forEach(function(item) {
+		if (byPrefix[item.prefix]) {
+			byPrefix[item.prefix].advertised = true;
+			return;
+		}
+		byPrefix[item.prefix] = item;
+		out.push(item);
+	});
+
+	return out;
+}
+
+function routeList(data) {
+	return asArray(data && (data.routes || data.result || []));
+}
+
+function routeState(prefix, routes) {
+	var i, route, p;
+
+	for (i = 0; i < routes.length; i++) {
+		route = routes[i] || {};
+		p = pick(route, [ 'prefix', 'cidr', 'subnet' ], '');
+		if (p === prefix)
+			return pick(route, [ 'state', 'status', 'approval' ], 'pending');
+	}
+	return '-';
+}
+
+function button(label, className, handler) {
+	var b = E('button', { 'class': 'btn cbi-button ' + className }, label);
+	b.addEventListener('click', handler);
+	return b;
+}
+
+function notify(promise, success) {
+	return promise.then(function(res) {
+		if (res && res.ok === false)
+			throw new Error(res.message || _('Request failed'));
+		ui.addNotification(null, E('p', {}, success), 'info');
+	}).catch(function(err) {
+		ui.addNotification(null, E('p', {}, err.message || String(err)), 'danger');
+	});
+}
+
+function renderRows(subnets, routes, id) {
+	var rows = [];
+
+	if (!subnets.length) {
+		rows.push(E('tr', {}, [
+			E('td', { 'colspan': 5, 'class': 'muted' }, _('No advertised subnets configured.'))
+		]));
+		return rows;
+	}
+
+	subnets.forEach(function(item) {
+		var action;
+		if (item.advertised) {
+			action = button(_('Unadvertise'), 'cbi-button-remove', function() {
+				notify(callUnadvertise(item.prefix), _('Subnet removed.')).then(function() {
+					window.location.reload();
+				});
+			});
+		} else {
+			action = button(_('Advertise'), 'cbi-button-apply', function() {
+				notify(callAdvertise(item.prefix, id), _('Subnet advertised.')).then(function() {
+					window.location.reload();
+				});
+			});
+		}
+
+		rows.push(E('tr', {}, [
+			E('td', {}, item.prefix),
+			E('td', {}, item.source || '-'),
+			E('td', {}, item.advertised ? _('Advertised') : _('Not advertised')),
+			E('td', {}, routeState(item.prefix, routes)),
+			E('td', {}, action)
+		]));
+	});
+
+	return rows;
+}
+
+function renderManual(id) {
+	var input = E('input', {
+		'class': 'cbi-input-text',
+		'type': 'text',
+		'placeholder': '192.168.1.0/24'
+	});
+	var apply = button(_('Advertise'), 'cbi-button-apply', function() {
+		var prefix = input.value.trim();
+		if (!prefix) {
+			ui.addNotification(null, E('p', {}, _('Subnet prefix is required.')), 'warning');
+			return;
+		}
+		notify(callAdvertise(prefix, id), _('Subnet advertised.')).then(function() {
+			window.location.reload();
+		});
+	});
+
+	return E('div', { 'class': 'cbi-section' }, [
+		E('h3', {}, _('Advertise subnet')),
+		E('div', { 'class': 'cbi-value' }, [
+			E('label', { 'class': 'cbi-value-title' }, _('CIDR')),
+			E('div', { 'class': 'cbi-value-field' }, [ input, ' ', apply ])
+		])
+	]);
+}
+
+function renderExit() {
+	var on = button(_('Enable exit node'), 'cbi-button-apply', function() {
+		notify(callExit(true), _('Exit-node flag enabled.'));
+	});
+	var off = button(_('Disable exit node'), 'cbi-button-reset', function() {
+		notify(callExit(false), _('Exit-node flag disabled.'));
+	});
+
+	return E('div', { 'class': 'cbi-section' }, [
+		E('h3', {}, _('Exit node')),
+		E('div', { 'class': 'right' }, [ on, ' ', off ])
+	]);
+}
+
+return view.extend({
+	load: function() {
+		return Promise.all([
+			callStatus().catch(function() { return {}; }),
+			callSubnets().catch(function() { return { ok: true, subnets: [] }; }),
+			callRoutes().catch(function() { return { ok: true, routes: [] }; }),
+			uci.load('network').then(function() { return localSubnets(); }).catch(function() { return []; })
+		]);
+	},
+
+	render: function(data) {
+		var status = data[0] || {};
+		var subnets = mergeSubnets(data[3] || [], subnetList(data[1] || {}));
+		var routes = routeList(data[2] || {});
+		var id = deviceId(status);
+
+		return E('div', { 'class': 'cbi-map' }, [
+			E('h2', {}, _('Subnets')),
+			E('div', { 'class': 'cbi-map-descr' }, _('Advertised LAN routes and route approval state')),
+			E('div', { 'class': 'cbi-section' }, [
+				E('h3', {}, _('Advertised subnets')),
+				E('table', { 'class': 'table cbi-section-table' }, [
+					E('tr', {}, [
+						E('th', {}, _('CIDR')),
+						E('th', {}, _('Source')),
+						E('th', {}, _('Broadcast')),
+						E('th', {}, _('Approval')),
+						E('th', {}, _('Action'))
+					]),
+					renderRows(subnets, routes, id)
+				])
+			]),
+			renderManual(id),
+			renderExit()
+		]);
+	},
+
+	handleSaveApply: null,
+	handleSave: null,
+	handleReset: null
+});

@@ -1,0 +1,24 @@
+#!/bin/sh
+
+set_default() {
+	option="$1"
+	value="$2"
+
+	uci -q get "$option" >/dev/null 2>&1 && return 0
+	uci set "$option=$value"
+}
+
+uci -q get fluxpeer.main >/dev/null 2>&1 || uci set fluxpeer.main=fluxpeer
+set_default fluxpeer.main.enabled '0'
+set_default fluxpeer.main.control_url ''
+set_default fluxpeer.main.exit_node '0'
+set_default fluxpeer.main.log_level 'info'
+
+uci commit fluxpeer
+chmod 0600 /etc/config/fluxpeer 2>/dev/null || true
+
+if [ -x /etc/init.d/rpcd ]; then
+	/etc/init.d/rpcd reload >/dev/null 2>&1 || /etc/init.d/rpcd restart >/dev/null 2>&1 || true
+fi
+
+exit 0

@@ -1,0 +1,32 @@
+{
+  "fluxpeer": {
+    "description": "Grant access to the fluxpeer rpcd backend",
+    "read": {
+      "ubus": {
+        "fluxpeer": [
+          "status",
+          "subnets",
+          "routes",
+          "log"
+        ]
+      }
+    },
+    "write": {
+      "ubus": {
+        "fluxpeer": [
+          "join",
+          "leave",
+          "up",
+          "down",
+          "advertise",
+          "unadvertise",
+          "exit",
+          "selftest"
+        ]
+      },
+      "uci": [
+        "fluxpeer"
+      ]
+    }
+  }
+}

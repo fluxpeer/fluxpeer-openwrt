@@ -1,0 +1,32 @@
+#!/bin/sh
+
+SERVICE=/etc/init.d/fluxpeer
+LOCK=/tmp/fluxpeer-hotplug.lock
+
+case "${ACTION:-}" in
+	ifup|ifdown) ;;
+	*) exit 0 ;;
+esac
+
+case "${INTERFACE:-}" in
+	wan|wan6|lan|br-lan|wwan|vpn|tethering) ;;
+	*) exit 0 ;;
+esac
+
+if command -v uci >/dev/null 2>&1; then
+	enabled="$(uci -q get fluxpeer.main.enabled 2>/dev/null || true)"
+else
+	enabled=1
+fi
+case "$enabled" in
+	1|true|yes|on) ;;
+	*) exit 0 ;;
+esac
+
+[ -x "$SERVICE" ] || exit 0
+
+mkdir "$LOCK" 2>/dev/null || exit 0
+trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT HUP INT TERM
+"$SERVICE" reload >/dev/null 2>&1 || "$SERVICE" restart >/dev/null 2>&1 || true
+
+exit 0
