@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
 
 PROG=/usr/sbin/fluxpeer
 CONFIG_DIR=/etc/fluxpeer
@@ -39,7 +40,7 @@ input_value() {
 
 input_bool() {
 	key="$1"
-	printf '%s\n' "$INPUT" | sed -n "s/.*\"$key\"[[:space:]]*:[[:space:]]*\\(true\\|false\\|1\\|0\\).*/\1/p" | head -n 1
+	printf '%s\n' "$INPUT" | sed -nE "s/.*\"$key\"[[:space:]]*:[[:space:]]*(true|false|1|0).*/\1/p" | head -n 1
 }
 
 command_json() {
@@ -94,7 +95,8 @@ emit_list() {
   "advertise": { "prefix": "String", "device_id": "String" },
   "unadvertise": { "prefix": "String" },
   "routes": {},
-  "exit": { "enabled": "Boolean" },
+  "exit": { "mode": "String", "enabled": "Boolean" },
+  "use_exit": { "mode": "String" },
   "log": {},
   "selftest": {}
 }
@@ -215,7 +217,7 @@ call_join() {
 
 call_leave() {
 	set_enabled 0 || return 0
-	[ -x "$SERVICE" ] && "$SERVICE" stop >/dev/null 2>&1
+	"$SERVICE" stop >/dev/null 2>&1 || { json_error 500 "failed to stop fluxpeer service"; return; }
 	json_ok "left"
 }
 
@@ -234,7 +236,7 @@ call_up() {
 
 call_down() {
 	set_enabled 0 || return 0
-	[ -x "$SERVICE" ] && "$SERVICE" stop >/dev/null 2>&1
+	"$SERVICE" stop >/dev/null 2>&1 || { json_error 500 "failed to stop fluxpeer service"; return; }
 	json_ok "down"
 }
 
@@ -279,50 +281,49 @@ call_unadvertise() {
 	json_ok "unadvertised"
 }
 
-call_exit() {
-	enabled=
-	mode=
-	output=
-	rc=
+restart_after_setting() {
+	if [ "$(enabled_state)" = true ]; then
+		"$SERVICE" restart || { json_error 500 "setting saved but service restart failed"; return 1; }
+	fi
+}
 
-	enabled="$(input_bool enabled)"
-	case "$enabled" in
-		true|1)
-			mode=on
-			uci set fluxpeer.main.exit_node='1' >/dev/null 2>&1
-			;;
-		false|0|'')
-			mode=off
-			uci set fluxpeer.main.exit_node='0' >/dev/null 2>&1
-			;;
-		*)
-			json_error 400 "invalid enabled"
-			return 0
-			;;
+call_exit() {
+	mode="$(input_value mode)"
+	if [ -z "$mode" ]; then
+		case "$(input_bool enabled)" in
+			true|1) mode=on;;
+			false|0) mode=follow;;
+			*) json_error 400 "expected provider mode: on, follow or veto"; return;;
+		esac
+	fi
+	case "$mode" in on|follow|veto) ;; *) json_error 400 "invalid provider mode"; return;; esac
+	[ -x "$PROG" ] || { json_error 404 "fluxpeer binary is not installed"; return; }
+	output=$("$PROG" node set-exit "$mode" --config-dir "$CONFIG_DIR" 2>&1) || {
+		json_error 500 "$output"; return;
+	}
+	uci set "fluxpeer.main.exit_mode=$mode" && uci commit fluxpeer || {
+		json_error 500 "failed to persist provider mode"; return;
+	}
+	restart_after_setting >/dev/null || { json_error 500 "provider mode saved but restart failed"; return; }
+	json_ok "provider mode updated"
+}
+
+call_use_exit() {
+	mode="$(input_value mode)"
+	case "$mode" in
+		auto|off) ;;
+		*[!a-fA-F0-9]*|'') json_error 400 "expected auto, off or a peer public key"; return;;
+		*) [ "${#mode}" -eq 64 ] || { json_error 400 "expected a 64-character hex public key"; return; };;
 	esac
-	uci commit fluxpeer >/dev/null 2>&1 || {
-		json_error 500 "failed to commit exit setting"
-		return 0
+	[ -x "$PROG" ] || { json_error 404 "fluxpeer binary is not installed"; return; }
+	output=$("$PROG" use-exit "$mode" --config-dir "$CONFIG_DIR" 2>&1) || {
+		json_error 500 "$output"; return;
 	}
-	[ -x "$PROG" ] || {
-		json_error 404 "fluxpeer binary is not installed"
-		return 0
+	uci set "fluxpeer.main.use_exit=$mode" && uci commit fluxpeer || {
+		json_error 500 "failed to persist consumer mode"; return;
 	}
-	mkdir -p "$CONFIG_DIR"
-	output="$("$PROG" node set-exit "$mode" --config-dir "$CONFIG_DIR" 2>&1)"
-	rc=$?
-	if [ "$rc" -ne 0 ]; then
-		[ -n "$output" ] || output="failed to update node exit setting"
-		json_error 500 "$output"
-		return 0
-	fi
-	if [ -x "$SERVICE" ]; then
-		"$SERVICE" restart >/dev/null 2>&1 || {
-			json_error 500 "failed to restart fluxpeer service"
-			return 0
-		}
-	fi
-	json_ok "exit setting updated"
+	restart_after_setting >/dev/null || { json_error 500 "consumer mode saved but restart failed"; return; }
+	json_ok "consumer mode updated"
 }
 
 call_selftest() {
@@ -350,6 +351,7 @@ case "$1" in
 			unadvertise) call_unadvertise ;;
 			routes) emit_routes ;;
 			exit) call_exit ;;
+			use_exit) call_use_exit ;;
 			log) emit_log ;;
 			selftest) call_selftest ;;
 			*) json_error 404 "unknown method" ;;

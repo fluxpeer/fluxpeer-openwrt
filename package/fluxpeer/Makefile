@@ -19,7 +19,7 @@ define Package/fluxpeer
   SECTION:=net
   CATEGORY:=Network
   TITLE:=fluxpeer mesh VPN router package
-  DEPENDS:=+kmod-tun +nftables +kmod-nft-nat +rpcd +uci +ubus +ubusd +ca-bundle
+  DEPENDS:=+kmod-tun +firewall4 +flock +jsonfilter +nftables +kmod-nft-nat +rpcd +uci +ubus +ubusd +ca-bundle
 endef
 
 define Package/fluxpeer/description
@@ -48,7 +48,7 @@ chmod 0600 "$$root/etc/config/fluxpeer" 2>/dev/null || true
 
 if [ -z "$$root" ]; then
 	if [ -x /etc/uci-defaults/80-fluxpeer ]; then
-		/bin/sh /etc/uci-defaults/80-fluxpeer >/dev/null 2>&1 || true
+		/bin/sh /etc/uci-defaults/80-fluxpeer || exit 1
 	fi
 	if [ -x /etc/init.d/rpcd ]; then
 		/etc/init.d/rpcd reload >/dev/null 2>&1 || /etc/init.d/rpcd restart >/dev/null 2>&1 || true
@@ -63,7 +63,8 @@ define Package/fluxpeer/prerm
 root="$${IPKG_INSTROOT:-}"
 
 if [ -z "$$root" ] && [ -x /etc/init.d/fluxpeer ]; then
-	/etc/init.d/fluxpeer stop >/dev/null 2>&1 || true
+	/etc/init.d/fluxpeer stop || exit 1
+	/usr/libexec/fluxpeer-fw4 cleanup || exit 1
 	/etc/init.d/fluxpeer disable >/dev/null 2>&1 || true
 fi
 
@@ -83,6 +84,8 @@ define Package/fluxpeer/install
 	$(INSTALL_BIN) $(FLUXPEER_FILES_DIR)/etc/hotplug.d/iface/90-fluxpeer $(1)/etc/hotplug.d/iface/90-fluxpeer
 	$(INSTALL_DIR) $(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) $(FLUXPEER_FILES_DIR)/lib/upgrade/keep.d/fluxpeer $(1)/lib/upgrade/keep.d/fluxpeer
+	$(INSTALL_DIR) $(1)/usr/libexec
+	$(INSTALL_BIN) $(FLUXPEER_FILES_DIR)/usr/libexec/fluxpeer-fw4 $(1)/usr/libexec/fluxpeer-fw4
 	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
 	$(INSTALL_BIN) $(FLUXPEER_FILES_DIR)/usr/libexec/rpcd/fluxpeer $(1)/usr/libexec/rpcd/fluxpeer
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d

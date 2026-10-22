@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+set -e
 
 set_default() {
 	option="$1"
@@ -11,7 +13,11 @@ set_default() {
 uci -q get fluxpeer.main >/dev/null 2>&1 || uci set fluxpeer.main=fluxpeer
 set_default fluxpeer.main.enabled '0'
 set_default fluxpeer.main.control_url ''
-set_default fluxpeer.main.exit_node '0'
+legacy_exit=$(uci -q get fluxpeer.main.exit_node || true)
+if [ "$legacy_exit" = 1 ]; then mode=on; else mode=follow; fi
+set_default fluxpeer.main.exit_mode "$mode"
+set_default fluxpeer.main.use_exit 'off'
+if uci -q get fluxpeer.main.exit_node >/dev/null; then uci delete fluxpeer.main.exit_node; fi
 set_default fluxpeer.main.log_level 'info'
 
 uci commit fluxpeer
@@ -21,4 +27,9 @@ if [ -x /etc/init.d/rpcd ]; then
 	/etc/init.d/rpcd reload >/dev/null 2>&1 || /etc/init.d/rpcd restart >/dev/null 2>&1 || true
 fi
 
+if [ "$(uci -q get fluxpeer.main.enabled)" = 1 ]; then
+	/etc/init.d/fluxpeer restart
+else
+	/usr/libexec/fluxpeer-fw4 cleanup
+fi
 exit 0

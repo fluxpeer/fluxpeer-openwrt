@@ -1,6 +1,7 @@
 config fluxpeer 'main'
 	option enabled '0'
 	option control_url ''
-	option exit_node '0'
+	option exit_mode 'follow'
+	option use_exit 'off'
 	option log_level 'info'
 	list advertise_subnet ''

@@ -25,6 +25,7 @@
           "advertise",
           "unadvertise",
           "exit",
+          "use_exit",
           "selftest"
         ]
       },

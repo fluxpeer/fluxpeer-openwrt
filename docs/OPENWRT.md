@@ -17,10 +17,12 @@ The router role is a mesh subnet router:
 5. LuCI talks to a small rpcd backend, which in turn calls `/usr/sbin/fluxpeer`
    and UCI.
 
-OpenWrt uses fw4/nftables by default. fluxpeer therefore prefers its nft backend
-on OpenWrt. The nft backend owns table `inet fluxpeer`, installs NAT
-masquerade and forward-accept rules, and removes the whole table on teardown.
-The iptables backend exists for legacy or generic Linux systems.
+The T-0046 implementation (2026-10-22) selects the fw4 backend when `/sbin/fw4`
+is installed. The package manages a `fluxpeer` zone, LAN forwarding and per-member
+WAN vetoes; effective exits enable WAN forwarding dynamically. Core retains
+per-interface NAT-only nft tables and forwarding leases, and installs no competing
+forward ACCEPT chain. See [current policy and tests](../README.md#exit-policy-and-fw4-t-0046).
+Historical verification below predates this change; live M-C validation is pending.
 
 OpenWrt package layout:
 
@@ -30,7 +32,7 @@ OpenWrt package layout:
 - `files/etc/config/fluxpeer` stores `enabled`, `control_url`, `log_level`, and
   `advertise_subnet`.
 - `files/usr/libexec/rpcd/fluxpeer` exposes `status`, `join`, `leave`, `up`,
-  `down`, `subnets`, `advertise`, `unadvertise`, `routes`, `exit`, `log`, and
+  `down`, `subnets`, `advertise`, `unadvertise`, `routes`, `exit`, `use_exit`, `log`, and
   `selftest`.
 - `luci-app-fluxpeer` provides client-side LuCI views for Overview and Subnets.
 

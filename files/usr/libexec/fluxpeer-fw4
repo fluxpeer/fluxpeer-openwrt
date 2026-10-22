@@ -1,0 +1,123 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# One zone, with a WAN veto per non-exit TUN. Only this package's sections are edited.
+set -eu
+umask 077
+exec 9>/var/lock/fluxpeer-fw4.lock
+flock -w 10 9
+READY=/var/run/fluxpeer-fw4.ready
+
+get() { uci -q get "$1"; }
+delete() {
+	if get "$1" >/dev/null; then uci delete "$1"; fi
+}
+valid_iface() {
+	case "$1" in ''|-*|*[!a-zA-Z0-9_-]*) return 1;; esac
+	[ "${#1}" -le 15 ]
+}
+id_for() { printf '%s' "$1" | od -An -tx1 | tr -d ' \n'; }
+require_zone() {
+	sections=$(uci -q show firewall) || return 1
+	for section in $(printf '%s\n' "$sections" | sed -n 's/^\(firewall\.[^=]*\)=zone$/\1/p'); do
+		[ "$(get "$section.name")" != "$1" ] || return 0
+	done
+	echo "required fw4 zone missing: $1" >&2
+	return 1
+}
+base() {
+	require_zone lan
+	uci set firewall.fluxpeer=zone
+	uci set firewall.fluxpeer.name=fluxpeer
+	# INPUT applies only to exact enrolled TUN devices, never physical ingress.
+	uci set firewall.fluxpeer.input=ACCEPT
+	uci set firewall.fluxpeer.output=ACCEPT
+	uci set firewall.fluxpeer.forward=REJECT
+	uci set firewall.fluxpeer.masq=0
+	uci set firewall.fluxpeer_lan=forwarding
+	uci set firewall.fluxpeer_lan.src=fluxpeer
+	uci set firewall.fluxpeer_lan.dest=lan
+}
+member() {
+	valid_iface "$1" || { echo 'invalid TUN interface' >&2; return 1; }
+	iface=$1
+	id=$(id_for "$iface")
+	# Explicit device binding works even before netifd knows this unmanaged TUN.
+	for field in device network; do
+		current=$(get "firewall.fluxpeer.$field" || true)
+		case " $current " in *" $iface "*) ;; *) uci add_list "firewall.fluxpeer.$field=$iface";; esac
+	done
+	uci set "firewall.fluxpeer_block_$id=rule"
+	uci set "firewall.fluxpeer_block_$id.name=fluxpeer WAN veto $iface"
+	uci set "firewall.fluxpeer_block_$id.src=fluxpeer"
+	uci set "firewall.fluxpeer_block_$id.dest=wan"
+	uci set "firewall.fluxpeer_block_$id.device=$iface"
+	uci set "firewall.fluxpeer_block_$id.direction=in"
+	uci set "firewall.fluxpeer_block_$id.proto=all"
+	uci set "firewall.fluxpeer_block_$id.target=REJECT"
+	uci set "firewall.fluxpeer_block_$id.enabled=$2"
+}
+wan() {
+	active=0
+	for tun in $(get firewall.fluxpeer.device || true); do
+		id=$(id_for "$tun")
+		[ "$(get "firewall.fluxpeer_block_$id.enabled")" != 0 ] || active=1
+	done
+	if [ "$active" = 1 ]; then
+		uci set firewall.fluxpeer_wan=forwarding
+		uci set firewall.fluxpeer_wan.src=fluxpeer
+		uci set firewall.fluxpeer_wan.dest=wan
+		uci set firewall.fluxpeer_wan.family=ipv4
+	else
+		delete firewall.fluxpeer_wan
+	fi
+}
+case "${1:-}" in
+	prepare)
+		base
+		# /var/run is volatile: persisted exit permissions must not survive a reboot
+		# without a fresh control decision. Repeated prepare in this run is idempotent.
+		if [ ! -f "$READY" ]; then
+			for tun in $(get firewall.fluxpeer.device || true); do member "$tun" 1; done
+		fi
+		for file in "${2:-/etc/fluxpeer}"/*.json; do
+			[ -f "$file" ] || continue
+			tun=$(jsonfilter -i "$file" -e '@.tun_name')
+			id=$(id_for "$tun")
+			veto=$(get "firewall.fluxpeer_block_$id.enabled" || printf 1)
+			member "$tun" "$veto"
+		done
+		wan
+		;;
+	exit-up)
+		[ -f "$READY" ] || { echo "fluxpeer fw4 service is not prepared" >&2; exit 1; }
+		valid_iface "${2:-}" || exit 1
+		members=$(get firewall.fluxpeer.device)
+		case " $members " in *" $2 "*) ;; *) echo 'TUN is not registered by the service' >&2; exit 1;; esac
+		require_zone wan
+		base
+		member "$2" 0
+		wan
+		;;
+	exit-down)
+		valid_iface "${2:-}" || exit 1
+		# Recovery of an unknown member must not recreate removed configuration.
+		members=$(get firewall.fluxpeer.device || true)
+		case " $members " in *" $2 "*) member "$2" 1; wan;; esac
+		;;
+	cleanup)
+		rm -f "$READY"
+		for tun in $(get firewall.fluxpeer.device || true); do
+			id=$(id_for "$tun")
+			delete "firewall.fluxpeer_block_$id"
+		done
+		delete firewall.fluxpeer_wan
+		delete firewall.fluxpeer_lan
+		delete firewall.fluxpeer
+		;;
+	*) echo 'usage: fluxpeer-fw4 prepare [config-dir] | exit-up TUN | exit-down TUN | cleanup' >&2; exit 2;;
+esac
+uci commit firewall
+# fw4 reload is atomic. Failure remains visible and the same action can be retried.
+fw4 reload
+
+[ "$1" != prepare ] || touch "$READY"

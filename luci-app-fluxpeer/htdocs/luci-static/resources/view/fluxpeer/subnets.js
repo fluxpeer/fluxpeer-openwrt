@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 'use strict';
 'require view';
 'require rpc';
@@ -39,8 +40,12 @@ var callUnadvertise = rpc.declare({
 var callExit = rpc.declare({
 	object: 'fluxpeer',
 	method: 'exit',
-	params: [ 'enabled' ],
+	params: [ 'mode' ],
 	expect: { '': {} }
+});
+
+var callUseExit = rpc.declare({
+	object: 'fluxpeer', method: 'use_exit', params: [ 'mode' ], expect: { '': {} }
 });
 
 function asArray(value) {
@@ -285,17 +290,48 @@ function renderManual(id) {
 	]);
 }
 
-function renderExit() {
-	var on = button(_('Enable exit node'), 'cbi-button-apply', function() {
-		notify(callExit(true), _('Exit-node flag enabled.'));
-	});
-	var off = button(_('Disable exit node'), 'cbi-button-reset', function() {
-		notify(callExit(false), _('Exit-node flag disabled.'));
-	});
-
+function renderExit(status) {
+	var payload = statusPayload(status);
+	var iface = payload.interface || payload;
+	var provider = [
+		button(_('Force provider on'), 'cbi-button-apply', function() {
+			notify(callExit('on'), _('Provider override saved.'));
+		}),
+		button(_('Follow control approval'), 'cbi-button-reset', function() {
+			notify(callExit('follow'), _('Following control approval.'));
+		}),
+		button(_('Veto provider'), 'cbi-button-remove', function() {
+			notify(callExit('veto'), _('Provider veto saved.'));
+		})
+	];
+	var peer = E('input', { 'type': 'text', 'placeholder': _('Exit peer public key (64 hex characters)') });
+	var consumer = [
+		button(_('Split tunnel (default)'), 'cbi-button-reset', function() {
+			notify(callUseExit('off'), _('Split tunnel selected.'));
+		}),
+		button(_('Use an approved exit automatically'), 'cbi-button-apply', function() {
+			notify(callUseExit('auto'), _('Full tunnel selected.'));
+		}),
+		peer,
+		button(_('Use this exit'), 'cbi-button-apply', function() {
+			var key = peer.value.trim();
+			if (!/^[a-fA-F0-9]{64}$/.test(key)) {
+				ui.addNotification(null, E('p', {}, _('Enter a 64-character hex public key.')), 'warning');
+				return;
+			}
+			notify(callUseExit(key), _('Exit peer selected.'));
+		})
+	];
+	function state(value) { return value === true ? _('Yes') : value === false ? _('No') : _('Unknown'); }
 	return E('div', { 'class': 'cbi-section' }, [
-		E('h3', {}, _('Exit node')),
-		E('div', { 'class': 'right' }, [ on, ' ', off ])
+		E('h3', {}, _('Exit provider')),
+		E('p', {}, _('Control-approved exit') + ': ' + state(iface.self_exit)),
+		E('p', {}, _('Forwarding/NAT active') + ': ' + state(iface.exit_active)),
+		E('p', {}, _('Follow uses control approval; veto refuses provider duty. Force on does not grant control approval.')),
+		E('div', {}, provider),
+		E('h3', {}, _('Use an exit peer')),
+		E('p', {}, _('Internet routing remains split until you explicitly choose an exit. These settings apply to all joined networks.')),
+		E('div', {}, consumer)
 	]);
 }
 
@@ -332,7 +368,7 @@ return view.extend({
 				])
 			]),
 			renderManual(id),
-			renderExit()
+			renderExit(status)
 		]);
 	},
 
