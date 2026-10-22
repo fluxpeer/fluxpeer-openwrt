@@ -27,7 +27,9 @@ if [ -x /etc/init.d/rpcd ]; then
 	/etc/init.d/rpcd reload >/dev/null 2>&1 || /etc/init.d/rpcd restart >/dev/null 2>&1 || true
 fi
 
-if [ "$(uci -q get fluxpeer.main.enabled)" = 1 ]; then
+# On first boot, firewall (START=19) follows UCI defaults (boot START=10).
+# Defer an enabled service until its normal START=95 rather than failing install.
+if [ "$(uci -q get fluxpeer.main.enabled)" = 1 ] && [ -f /var/run/fw4.state ]; then
 	/etc/init.d/fluxpeer restart
 else
 	/usr/libexec/fluxpeer-fw4 cleanup

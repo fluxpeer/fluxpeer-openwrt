@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # One zone, with a WAN veto per non-exit TUN. Only this package's sections are edited.
 set -eu
+mkdir -p -m 0755 /var/lock /var/run
 umask 077
 exec 9>/var/lock/fluxpeer-fw4.lock
 flock -w 10 9
@@ -15,7 +16,15 @@ valid_iface() {
 	case "$1" in ''|-*|*[!a-zA-Z0-9_-]*) return 1;; esac
 	[ "${#1}" -le 15 ]
 }
-id_for() { printf '%s' "$1" | od -An -tx1 | tr -d ' \n'; }
+id_for() {
+	# Interface names are ASCII; match core's hex::encode without optional applets.
+	valid_iface "$1" || return 1
+	set -- "$1" ''
+	while [ -n "$1" ]; do
+		set -- "${1#?}" "${1%"${1#?}"}"
+		printf '%02x' "'$2"
+	done
+}
 require_zone() {
 	sections=$(uci -q show firewall) || return 1
 	for section in $(printf '%s\n' "$sections" | sed -n 's/^\(firewall\.[^=]*\)=zone$/\1/p'); do
@@ -133,6 +142,9 @@ case "${1:-}" in
 	*) echo 'usage: fluxpeer-fw4 prepare [config-dir] | exit-up TUN | exit-down TUN | forget TUN | cleanup' >&2; exit 2;;
 esac
 uci commit firewall
+# At first boot UCI defaults run before firewall startup. Cleanup persists the
+# removals now; the normal firewall start will apply them without a reload.
+if [ "$1" = cleanup ] && [ ! -f /var/run/fw4.state ]; then exit 0; fi
 # fw4 reload is atomic. Failure remains visible and the same action can be retried.
 fw4 reload
 

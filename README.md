@@ -207,6 +207,30 @@ node test/luci-routes.js
 Live multi-network enrollment, procd lifecycle and fw4 packet behavior remain
 part of M-C router QA.
 
+## Router shell compatibility (T-0053)
+
+The fw4 helper encodes interface IDs with shell builtins; it does not require
+the optional BusyBox `od` applet. `flock -w` requires the explicitly declared
+util-linux `flock` package, not the default BusyBox flock implementation.
+
+The helper creates missing runtime directories before opening its lock. During
+first boot, UCI defaults run before firewall startup. When fw4 has no state file,
+installation persists cleanup without reloading or starting the firewall, and
+an enabled fluxpeer service waits for its normal startup ordering. A manual
+service start still fails visibly until fw4 can apply the rules; no ready marker
+is created on failure. Errors reloading an already initialized firewall remain
+fatal, including during postinst cleanup.
+
+`python3 test/busybox-contract.py` runs the shipped shell scripts inside the
+pinned OpenWrt 23.05.5 image with a read-only root and disposable runtime files.
+It checks hex IDs without external tools and exercises installation, service,
+RPC and hotplug paths using real BusyBox, UCI and jsonfilter. It substitutes
+fw4/procd/native CLI effects, so it cannot prove packet forwarding. Set
+`FLUXPEER_BUSYBOX_ROOTFS` to an extracted rootfs if Podman overlay is unavailable.
+`FLUXPEER_BUSYBOX_FLOCK` optionally supplies the verified aarch64 util-linux-flock
+binary; otherwise the fixture checks the flags and uses BusyBox's actual lock
+operation without exercising util-linux's timeout behavior.
+
 ## Release feeds and firmware (T-0049)
 
 The release scripts produce `fluxpeer` IPKs for `aarch64_generic` and

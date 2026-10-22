@@ -79,7 +79,12 @@ class Contract(unittest.TestCase):
             p.chmod(0o755)
         self.env = dict(os.environ, FIXTURE=str(self.root), PATH=str(self.bin)+os.pathsep+os.environ['PATH'])
         self.helper = self.root / 'helper'
+        self.runtime = self.root / 'runtime'
+        self.runtime.mkdir()
+        (self.runtime/'fw4.state').touch()
         self.helper.write_text((ROOT / 'files/usr/libexec/fluxpeer-fw4').read_text()
+                               .replace('/var/lock /var/run', str(self.root/'locks')+' '+str(self.runtime))
+                               .replace('/var/run/fw4.state', str(self.runtime/'fw4.state'))
                                .replace('/var/lock/fluxpeer-fw4.lock', str(self.root / 'lock'))
                                .replace('/var/run/fluxpeer-fw4.ready', str(self.root / 'ready')))
         self.helper.chmod(0o755)
@@ -182,6 +187,7 @@ class Contract(unittest.TestCase):
                           .replace('/etc/init.d/rpcd', str(self.root/'missing-rpcd'))
                           .replace('/etc/init.d/fluxpeer', str(self.bin/'service'))
                           .replace('/usr/libexec/fluxpeer-fw4', str(self.helper))
+                          .replace('/var/run/fw4.state', str(self.runtime/'fw4.state'))
                           .replace('/etc/config/fluxpeer', str(self.root/'uci.json')))
         for legacy, expected in [('0', 'follow'), ('1', 'on')]:
             state = dict(self.state)
