@@ -91,10 +91,10 @@ emit_list() {
   "leave": {},
   "up": {},
   "down": {},
-  "subnets": {},
-  "advertise": { "prefix": "String", "device_id": "String" },
-  "unadvertise": { "prefix": "String" },
-  "routes": {},
+  "subnets": { "iface": "String" },
+  "advertise": { "prefix": "String", "iface": "String" },
+  "unadvertise": { "prefix": "String", "iface": "String" },
+  "routes": { "iface": "String" },
   "exit": { "mode": "String", "enabled": "Boolean" },
   "use_exit": { "mode": "String" },
   "log": {},
@@ -131,37 +131,25 @@ emit_status() {
 		"$enabled" "$escaped_url" "$escaped_level"
 }
 
-emit_subnets() {
-	first=
-	prefix=
-	escaped=
-
-	printf '{"ok":true,"subnets":['
-	first=1
-	if command -v uci >/dev/null 2>&1; then
-		uci -q get fluxpeer.main.advertise_subnet 2>/dev/null | while IFS= read -r prefix; do
-			[ -n "$prefix" ] || continue
-			escaped="$(json_escape "$prefix")"
-			if [ "$first" = 1 ]; then
-				first=0
-				printf '"%s"' "$escaped"
-			else
-				printf ',"%s"' "$escaped"
-			fi
+select_route_iface() {
+	iface="$(input_value iface)"
+	if [ -z "$iface" ]; then
+		for file in "$CONFIG_DIR"/*.json; do
+			[ -f "$file" ] || continue
+			member=$(jsonfilter -i "$file" -e '@.tun_name') || { json_error 500 "invalid membership config"; return 1; }
+			[ -z "$iface" ] || { json_error 400 "multiple memberships; specify iface"; return 1; }
+			iface=$member
 		done
 	fi
-	printf ']}\n'
+	case "$iface" in ''|-*|*[!a-zA-Z0-9_-]*) json_error 400 "missing or invalid iface"; return 1;; esac
+	[ "${#iface}" -le 15 ] || { json_error 400 "invalid iface"; return 1; }
 }
 
+emit_subnets() { emit_routes; }
+
 emit_routes() {
-	if [ -x "$PROG" ]; then
-		if output="$("$PROG" networks --config-dir "$CONFIG_DIR" 2>/dev/null)"; then
-			escaped="$(json_escape "$output")"
-			printf '{"ok":true,"routes":[],"networks":"%s"}\n' "$escaped"
-			return 0
-		fi
-	fi
-	printf '{"ok":true,"routes":[],"state":"not_joined"}\n'
+	select_route_iface || return 0
+	command_json node routes --iface "$iface" --config-dir "$CONFIG_DIR"
 }
 
 emit_log() {
@@ -240,46 +228,18 @@ call_down() {
 	json_ok "down"
 }
 
-call_advertise() {
-	prefix=
-	device_id=
-
+call_route_change() {
+	action=$1
 	prefix="$(input_value prefix)"
-	device_id="$(input_value device_id)"
-	[ -n "$prefix" ] || {
-		json_error 400 "missing prefix"
-		return 0
-	}
-	uci add_list fluxpeer.main.advertise_subnet="$prefix" >/dev/null 2>&1 || {
-		json_error 500 "failed to update advertised subnet"
-		return 0
-	}
-	uci commit fluxpeer >/dev/null 2>&1 || {
-		json_error 500 "failed to commit advertised subnet"
-		return 0
-	}
-	if [ -n "$device_id" ] && [ -x "$PROG" ]; then
-		command_json ctl route add "$device_id" "$prefix"
-		return 0
-	fi
-	json_ok "advertised"
+	[ -n "$prefix" ] || { json_error 400 "missing prefix"; return; }
+	select_route_iface || return 0
+	# Membership selection, credentials and CIDR validation belong to native code.
+	# The confirmed response is authoritative; no optimistic UCI copy is written.
+	command_json node "$action" "$prefix" --iface "$iface" --config-dir "$CONFIG_DIR"
 }
 
-call_unadvertise() {
-	prefix=
-
-	prefix="$(input_value prefix)"
-	[ -n "$prefix" ] || {
-		json_error 400 "missing prefix"
-		return 0
-	}
-	uci del_list fluxpeer.main.advertise_subnet="$prefix" >/dev/null 2>&1 || true
-	uci commit fluxpeer >/dev/null 2>&1 || {
-		json_error 500 "failed to commit advertised subnet"
-		return 0
-	}
-	json_ok "unadvertised"
-}
+call_advertise() { call_route_change advertise; }
+call_unadvertise() { call_route_change unadvertise; }
 
 restart_after_setting() {
 	if [ "$(enabled_state)" = true ]; then

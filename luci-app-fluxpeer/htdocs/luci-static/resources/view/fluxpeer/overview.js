@@ -114,6 +114,7 @@ function peerRows(status) {
 
 function identityRows(status) {
 	var payload = findStatusPayload(status);
+	var iface = payload.interface || payload;
 	var enabled = status && status.enabled === true;
 	var joined = status && status.joined === true;
 
@@ -121,7 +122,8 @@ function identityRows(status) {
 		[ _('State'), joined ? (enabled ? _('Up') : _('Joined, down')) : _('Not joined') ],
 		[ _('Network'), pick(payload, [ 'network', 'network_id', 'network_name' ], '-') ],
 		[ _('Overlay'), pick(payload, [ 'overlay', 'overlay_ip', 'address', 'iface_ipv4' ], '-') ],
-		[ _('Device'), pick(payload, [ 'device', 'device_id', 'node_id', 'name' ], '-') ]
+		[ _('Device'), pick(iface, [ 'device_id', 'device', 'node_id' ], '-') ],
+		[ _('Control'), pick(iface, [ 'control', 'control_server' ], '-') ]
 	];
 }
 

@@ -11,29 +11,24 @@ var callStatus = rpc.declare({
 	expect: { '': {} }
 });
 
-var callSubnets = rpc.declare({
-	object: 'fluxpeer',
-	method: 'subnets',
-	expect: { '': {} }
-});
-
 var callRoutes = rpc.declare({
 	object: 'fluxpeer',
 	method: 'routes',
+	params: [ 'iface' ],
 	expect: { '': {} }
 });
 
 var callAdvertise = rpc.declare({
 	object: 'fluxpeer',
 	method: 'advertise',
-	params: [ 'prefix', 'device_id' ],
+	params: [ 'prefix', 'iface' ],
 	expect: { '': {} }
 });
 
 var callUnadvertise = rpc.declare({
 	object: 'fluxpeer',
 	method: 'unadvertise',
-	params: [ 'prefix' ],
+	params: [ 'prefix', 'iface' ],
 	expect: { '': {} }
 });
 
@@ -79,24 +74,14 @@ function statusPayload(status) {
 	return status;
 }
 
-function deviceId(status) {
+function memberIface(status) {
 	var payload = statusPayload(status);
-	return pick(payload, [ 'device_id', 'device', 'node_id', 'id' ], '');
+	return (payload.interface || {}).name || '';
 }
 
 function subnetList(data) {
-	var raw = data && (data.subnets || data.result || data.prefixes || []);
-
-	return asArray(raw).map(function(item) {
-		if (typeof item === 'string')
-			return { prefix: item, advertised: true, source: 'uci' };
-		return {
-			prefix: pick(item, [ 'prefix', 'cidr', 'subnet' ], ''),
-			advertised: item.advertised !== false,
-			source: pick(item, [ 'source', 'interface', 'ifname' ], '-')
-		};
-	}).filter(function(item) {
-		return !!item.prefix;
+	return asArray(data && data.routes).map(function(route) {
+		return { prefix: route.prefix, advertised: true, source: 'control' };
 	});
 }
 
@@ -205,7 +190,7 @@ function routeState(prefix, routes) {
 		route = routes[i] || {};
 		p = pick(route, [ 'prefix', 'cidr', 'subnet' ], '');
 		if (p === prefix)
-			return pick(route, [ 'state', 'status', 'approval' ], 'pending');
+			return route.approved === true ? _('Approved') : _('Pending approval');
 	}
 	return '-';
 }
@@ -221,8 +206,10 @@ function notify(promise, success) {
 		if (res && res.ok === false)
 			throw new Error(res.message || _('Request failed'));
 		ui.addNotification(null, E('p', {}, success), 'info');
+		return true;
 	}).catch(function(err) {
 		ui.addNotification(null, E('p', {}, err.message || String(err)), 'danger');
+		return false;
 	});
 }
 
@@ -238,16 +225,18 @@ function renderRows(subnets, routes, id) {
 
 	subnets.forEach(function(item) {
 		var action;
-		if (item.advertised) {
+		if (item.advertised && routes.some(function(r) { return r.prefix === item.prefix && r.approved === true; })) {
+			action = E('span', { 'class': 'muted' }, _('Administrator removal required'));
+		} else if (item.advertised) {
 			action = button(_('Unadvertise'), 'cbi-button-remove', function() {
-				notify(callUnadvertise(item.prefix), _('Subnet removed.')).then(function() {
-					window.location.reload();
+				notify(callUnadvertise(item.prefix, id), _('Subnet removed.')).then(function(ok) {
+					if (ok) window.location.reload();
 				});
 			});
 		} else {
 			action = button(_('Advertise'), 'cbi-button-apply', function() {
-				notify(callAdvertise(item.prefix, id), _('Subnet advertised.')).then(function() {
-					window.location.reload();
+				notify(callAdvertise(item.prefix, id), _('Subnet advertised.')).then(function(ok) {
+					if (ok) window.location.reload();
 				});
 			});
 		}
@@ -276,8 +265,8 @@ function renderManual(id) {
 			ui.addNotification(null, E('p', {}, _('Subnet prefix is required.')), 'warning');
 			return;
 		}
-		notify(callAdvertise(prefix, id), _('Subnet advertised.')).then(function() {
-			window.location.reload();
+		notify(callAdvertise(prefix, id), _('Subnet advertised.')).then(function(ok) {
+			if (ok) window.location.reload();
 		});
 	});
 
@@ -337,19 +326,28 @@ function renderExit(status) {
 
 return view.extend({
 	load: function() {
-		return Promise.all([
-			callStatus().catch(function() { return {}; }),
-			callSubnets().catch(function() { return { ok: true, subnets: [] }; }),
-			callRoutes().catch(function() { return { ok: true, routes: [] }; }),
-			uci.load('network').then(function() { return localSubnets(); }).catch(function() { return []; })
-		]);
+		return callStatus().then(function(status) {
+			return Promise.all([
+				Promise.resolve(status),
+				callRoutes(memberIface(status)).catch(function(err) { return { ok: false, message: err.message || String(err) }; }),
+				uci.load('network').then(function() { return localSubnets(); }).catch(function() { return []; })
+			]);
+		});
 	},
 
 	render: function(data) {
 		var status = data[0] || {};
-		var subnets = mergeSubnets(data[3] || [], subnetList(data[1] || {}));
-		var routes = routeList(data[2] || {});
-		var id = deviceId(status);
+		var routeData = data[1] || {};
+		var routes = routeList(routeData);
+		var subnets = mergeSubnets(data[2] || [], subnetList(routeData));
+		var id = routeData.iface || memberIface(status);
+		if (routeData.ok === false) {
+			return E('div', { 'class': 'cbi-map' }, [
+				E('h2', {}, _('Subnets')),
+				E('p', { 'class': 'alert-message error' }, routeData.message || _('Unable to read route approval state.')),
+				renderExit(status)
+			]);
+		}
 
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('Subnets')),

@@ -98,5 +98,47 @@ files installed, ubusd running, and ip-full/ping available. Set
 network namespaces, proves rejection before exit enablement, NAT and forwarding
 after enablement and fw4 reload, then checks cleanup. It does not enroll a node.
 The runtime test and LuCI browser rendering have not been run for this patch;
-M-C QA owns that proof. Route-advertisement and multi-membership UI work remains
-in T-0047/T-0048.
+M-C QA owns that proof. The multi-membership UI/config lifecycle remains in T-0048.
+
+## Device route requests (T-0047)
+
+The Subnets page reads live route approval state from control. Advertising submits
+an unapproved request; only an administrator can approve it. A device can withdraw
+its pending prefixes; approved prefixes display “Administrator removal required”
+and remain unchanged if the device attempts withdrawal (HTTP 409). Re-advertising
+an existing prefix preserves its approval and creates no duplicate.
+
+Native commands read the selected membership's enrolled device ID, control URL
+and device token from its confined config file, including legacy `node.json`:
+
+```sh
+fluxpeer node advertise 192.168.8.0/24 --iface fp0 --config-dir /etc/fluxpeer
+fluxpeer node routes --iface fp0 --config-dir /etc/fluxpeer
+fluxpeer node unadvertise 192.168.8.0/24 --iface fp0 --config-dir /etc/fluxpeer
+```
+
+These commands need no running tunnel. They print JSON containing `iface`,
+`device_id`, `control` and current `routes` (`prefix`, `approved`, route/device IDs),
+never the credential. Requests have a 10-second overall deadline. A missing device
+token requires re-enrollment; no administrator/environment credential is inherited.
+An older control without the device advertisement API returns an error.
+
+rpcd `advertise`/`unadvertise` accepts `prefix` and `iface`; `routes` and the legacy
+`subnets` alias accept `iface`. An omitted iface is accepted only for a single
+local membership. A caller-supplied device ID is never authority. CLI/control
+failures return `ok:false`, and no route operation writes UCI. LuCI shows actual
+pending/approved state; a failed request remains visible instead of turning into
+an empty list or reloading away its error. Local provider controls remain usable
+when control route reads fail. Multi-member selection is the next task, T-0048.
+Node status also exposes `interface.device_id` and `interface.control`, retaining
+`control_server` for existing clients.
+
+Local contract tests:
+
+```sh
+python3 test/route-contract.py
+node test/luci-routes.js
+```
+
+The first uses isolated CLI/UCI fixtures; the second executes the shipped LuCI
+view with RPC/DOM fixtures. These do not prove browser rendering or router traffic.

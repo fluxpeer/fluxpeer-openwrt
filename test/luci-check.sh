@@ -23,7 +23,7 @@ done < <(find "$ROOT/htdocs" -name '*.js' 2>/dev/null)
 echo "=== views call fluxpeer rpcd methods ==="
 ALLJS="$(cat $(find "$ROOT/htdocs" -name '*.js') 2>/dev/null)"
 echo "$ALLJS" | grep -q "object: *'fluxpeer'" && ok "rpc targets object 'fluxpeer'" || no "no rpc.declare object:'fluxpeer'"
-for m in status join subnets; do echo "$ALLJS" | grep -q "method: *'$m'" && ok "view uses method '$m'" || no "view missing method '$m'"; done
+for m in status join routes; do echo "$ALLJS" | grep -q "method: *'$m'" && ok "view uses method '$m'" || no "view missing method '$m'"; done
 
 echo "=== menu + acl JSON valid ==="
 for j in $(find "$ROOT/root" -name '*.json' 2>/dev/null); do
