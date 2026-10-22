@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
 # rpcd-plugin smoke — run INSIDE an OpenWrt container that has
 # /usr/sbin/fluxpeer + /usr/libexec/rpcd/fluxpeer mounted. Asserts the rpcd plugin
 # advertises its methods (`list`) and returns JSON for read methods (gracefully when

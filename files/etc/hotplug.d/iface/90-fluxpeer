@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
 
 SERVICE=/etc/init.d/fluxpeer
 LOCK=/tmp/fluxpeer-hotplug.lock

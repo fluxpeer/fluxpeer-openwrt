@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
 # LuCI app static acceptance — runnable without a booted OpenWrt (real browser
 # render is deferred to a Lima/uhttpd pass). Checks: JS views parse (node --check;
 # LuCI's `'require x'` lines are valid string-literal statements), the views call the

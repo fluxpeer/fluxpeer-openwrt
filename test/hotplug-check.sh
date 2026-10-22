@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
 # hotplug + sysupgrade-persistence acceptance (POSIX/ash). No real netifd needed —
 # stubs /etc/init.d via PATH-free direct call.
 ROOT="${OWRT_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)}"

@@ -1,7 +1,17 @@
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
 # fluxpeer on OpenWrt
 
-This document captures the OpenWrt build, packaging, UI, and test state as of
-2026-06-24. It intentionally separates verified results from deferred work.
+The build recipes and historical test matrix below capture the 2026-06-24
+baseline. Current integration and release instructions are in the
+[README](../README.md#release-feeds-and-firmware-t-0049).
+
+T-0049 (2026-10-22) adds two architecture IPK feeds, checksums, source license
+checks, and pinned Cudy TR3000 v1 / Newifi D2 ImageBuilder preparation. Both
+release-min binaries now pass offline QEMU version/join-preflight checks from
+the packaged IPKs, including MIPS 24Kc. Both feeds pass real opkg offline archive
+installation with dependency metadata fixtures. This supersedes the historical
+MIPS runtime deferral below for CLI smoke only; hardware, full firmware builds
+and packet forwarding remain M-C validation work.
 
 ## Architecture And Design
 

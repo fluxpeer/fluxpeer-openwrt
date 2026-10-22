@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 config fluxpeer 'main'
 	option enabled '0'
 	option control_url ''

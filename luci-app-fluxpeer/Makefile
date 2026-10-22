@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=fluxpeer mesh subnet router
