@@ -4,6 +4,7 @@
 PROG=/usr/sbin/fluxpeer
 CONFIG_DIR=/etc/fluxpeer
 SERVICE=/etc/init.d/fluxpeer
+FW4=/usr/libexec/fluxpeer-fw4
 
 json_escape() {
 	awk 'BEGIN {
@@ -88,9 +89,9 @@ emit_list() {
 {
   "status": {},
   "join": { "token": "String", "name": "String" },
-  "leave": {},
-  "up": {},
-  "down": {},
+  "leave": { "iface": "String" },
+  "up": { "iface": "String" },
+  "down": { "iface": "String" },
   "subnets": { "iface": "String" },
   "advertise": { "prefix": "String", "iface": "String" },
   "unadvertise": { "prefix": "String", "iface": "String" },
@@ -104,31 +105,7 @@ JSON
 }
 
 emit_status() {
-	enabled=
-	control_url=
-	log_level=
-	escaped_url=
-	escaped_level=
-
-	enabled="$(enabled_state)"
-	control_url="$(uci_get fluxpeer.main.control_url)"
-	log_level="$(uci_get fluxpeer.main.log_level)"
-	escaped_url="$(json_escape "$control_url")"
-	escaped_level="$(json_escape "$log_level")"
-
-	if [ -x "$PROG" ]; then
-		if output="$("$PROG" show --json 2>/dev/null)"; then
-			case "$output" in
-				\{*|\[*)
-					printf '{"ok":true,"enabled":%s,"joined":true,"status":%s}\n' "$enabled" "$output"
-					return 0
-					;;
-			esac
-		fi
-	fi
-
-	printf '{"ok":true,"enabled":%s,"joined":false,"state":"not_joined","control_url":"%s","log_level":"%s"}\n' \
-		"$enabled" "$escaped_url" "$escaped_level"
+	command_json node member status --config-dir "$CONFIG_DIR"
 }
 
 select_route_iface() {
@@ -136,6 +113,7 @@ select_route_iface() {
 	if [ -z "$iface" ]; then
 		for file in "$CONFIG_DIR"/*.json; do
 			[ -f "$file" ] || continue
+			case "$file" in *.carriers.json) continue;; esac
 			member=$(jsonfilter -i "$file" -e '@.tun_name') || { json_error 500 "invalid membership config"; return 1; }
 			[ -z "$iface" ] || { json_error 400 "multiple memberships; specify iface"; return 1; }
 			iface=$member
@@ -185,47 +163,49 @@ set_enabled() {
 }
 
 call_join() {
-	token=
-	name=
-
 	token="$(input_value token)"
 	name="$(input_value name)"
-	[ -n "$token" ] || {
-		json_error 400 "missing token"
-		return 0
+	[ -n "$token" ] || { json_error 400 "missing token"; return; }
+	output=$("$PROG" node member join --token "$token" --name "$name" --config-dir "$CONFIG_DIR" 2>&1) || {
+		json_error 500 "$output"; return;
 	}
-	if [ -n "$name" ]; then
-		mkdir -p "$CONFIG_DIR"
-		command_json join "$token" --name "$name" --out "$CONFIG_DIR/node.json" --no-run
-	else
-		mkdir -p "$CONFIG_DIR"
-		command_json join "$token" --out "$CONFIG_DIR/node.json" --no-run
-	fi
+	iface=$(jsonfilter -s "$output" -e '@.iface') || { json_error 500 "invalid join response"; return; }
+	case "$iface" in ''|-*|*[!a-zA-Z0-9_-]*) json_error 500 "invalid joined iface"; return;; esac
+	uci set "fluxpeer.member_$iface=membership" &&
+		uci set "fluxpeer.member_$iface.iface=$iface" && uci commit fluxpeer || {
+		json_error 500 "membership saved but UCI registration failed; refresh status before retrying"; return;
+	}
+	printf '%s\n' "$output"
 }
 
 call_leave() {
-	set_enabled 0 || return 0
-	"$SERVICE" stop >/dev/null 2>&1 || { json_error 500 "failed to stop fluxpeer service"; return; }
-	json_ok "left"
+	select_route_iface || return 0
+	output=$("$PROG" node member leave --iface "$iface" --config-dir "$CONFIG_DIR" 2>&1) || {
+		json_error 500 "$output"; return;
+	}
+	"$FW4" forget "$iface" >/dev/null 2>&1 || { json_error 500 "membership removed but firewall cleanup failed"; return; }
+	# Remove only this membership's section.
+	if [ -n "$(uci_get "fluxpeer.member_$iface")" ]; then
+		uci delete "fluxpeer.member_$iface" && uci commit fluxpeer || {
+			json_error 500 "membership removed but UCI cleanup failed"; return;
+		}
+	fi
+	printf '%s\n' "$output"
 }
 
 call_up() {
-	set_enabled 1 || return 0
-	if [ -x "$SERVICE" ]; then
-		"$SERVICE" restart >/dev/null 2>&1 || {
-			json_error 500 "failed to start fluxpeer service"
-			return 0
-		}
-		json_ok "up"
-	else
-		command_json up --config-dir "$CONFIG_DIR"
+	select_route_iface || return 0
+	if [ "$(enabled_state)" != true ]; then
+		set_enabled 1 || return 0
+		"$SERVICE" start >/dev/null 2>&1 || { set_enabled 0 >/dev/null; json_error 500 "failed to start fluxpeer service"; return; }
 	fi
+	"$FW4" prepare "$CONFIG_DIR" >/dev/null 2>&1 || { json_error 500 "failed to prepare member firewall"; return; }
+	command_json node member up --iface "$iface" --config-dir "$CONFIG_DIR"
 }
 
 call_down() {
-	set_enabled 0 || return 0
-	"$SERVICE" stop >/dev/null 2>&1 || { json_error 500 "failed to stop fluxpeer service"; return; }
-	json_ok "down"
+	select_route_iface || return 0
+	command_json node member down --iface "$iface" --config-dir "$CONFIG_DIR"
 }
 
 call_route_change() {

@@ -35,6 +35,9 @@ if name == 'uci':
         key, value = key.split('=', 1)
         if op == 'set': state[key] = value
         else: state.setdefault(key, []).append(value)
+    elif op == 'del_list':
+        key, value = key.split('=', 1)
+        state[key] = [v for v in state.get(key, []) if v != value]
     elif op == 'delete':
         if key not in state: sys.exit(1)
         state = {k: v for k, v in state.items() if k != key and not k.startswith(key + '.')}
@@ -50,8 +53,8 @@ elif name == 'fw4':
     assert args == ['reload']
     (root / 'loaded.json').write_text((root / 'uci.json').read_text())
 elif name == 'fluxpeer':
-    if args == ['show', '--json']:
-        print(json.dumps({'interface': {'self_exit': True, 'exit_active': False}}))
+    if args[:3] == ['node', 'member', 'status']:
+        print(json.dumps({'ok':True, 'joined':True, 'status':[{'interface': {'name':'fp0', 'self_exit': True, 'exit_active': False}}]}))
     else: print('settings updated')
 '''
 
@@ -84,7 +87,8 @@ class Contract(unittest.TestCase):
         self.rpc.write_text((ROOT / 'files/usr/libexec/rpcd/fluxpeer').read_text()
                             .replace('/usr/sbin/fluxpeer', str(self.bin / 'fluxpeer'))
                             .replace('/etc/init.d/fluxpeer', str(self.bin / 'service'))
-                            .replace('/etc/fluxpeer', str(self.config)))
+                            .replace('/etc/fluxpeer', str(self.config))
+                            .replace('/usr/libexec/fluxpeer-fw4', str(self.helper)))
 
     def save(self, state):
         (self.root / 'uci.json').write_text(json.dumps(state))
@@ -271,8 +275,8 @@ esac
             self.assertTrue(self.rpc_call('use_exit', {'mode': mode})['ok'])
             self.assertEqual(self.calls('fluxpeer')[-1], ['use-exit', mode, '--config-dir', str(self.config)])
         result = self.rpc_call('status', {})
-        self.assertTrue(result['status']['interface']['self_exit'])
-        self.assertFalse(result['status']['interface']['exit_active'])
+        self.assertTrue(result['status'][0]['interface']['self_exit'])
+        self.assertFalse(result['status'][0]['interface']['exit_active'])
 
     def test_invalid_modes_and_cli_failure_do_not_write_uci(self):
         for method, mode in [('exit', 'off'), ('use_exit', 'bad'), ('exit', 'on; echo bad')]:

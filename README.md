@@ -142,3 +142,66 @@ node test/luci-routes.js
 
 The first uses isolated CLI/UCI fixtures; the second executes the shipped LuCI
 view with RPC/DOM fixtures. These do not prove browser rendering or router traffic.
+
+## Multiple memberships and status
+
+LuCI Join uses `fluxpeer node member join --token TOKEN --name NAME
+--config-dir /etc/fluxpeer`. It reserves a private, exclusive
+`/etc/fluxpeer/<iface>.json` before enrollment and never overwrites another
+membership or falls back to a working-directory file. Joining saves credentials
+without starting a tunnel. Existing `node.json` is supported in place: its
+`tun_name` reserves that interface, so the next join gets another slot. No
+credential migration or re-enrollment is required.
+
+Each new membership has a UCI `membership` section named `member_<iface>` with
+an `iface` option. Credentials remain only in the private native config file.
+The native inventory remains authoritative, including legacy configurations
+without a corresponding UCI section.
+
+RPC `up`, `down` and `leave` take `iface`. It may be omitted only when exactly
+one membership exists. Down stops the selected member through the authenticated
+local daemon and keeps its credentials and UCI section. Leave waits for that
+member's teardown, removes its config/log/failure snapshot and its UCI section,
+and removes only its fw4 registration. The other members keep running. Leave
+is local removal; it does not revoke the device on control.
+
+Up connects the selected member in a running daemon. If the service has never
+been enabled, Up enables/starts the service, which initially starts all enrolled
+members as before. An ordinary service restart or boot also starts all saved
+members; Down is a session disconnect, not a persistent autostart veto. A removed
+member cannot be restored by Up or a service restart. New members are registered
+with fw4 before Up, and a removed member's WAN veto/device binding is forgotten
+without changing another member's exit permission.
+
+Native `fluxpeer node member status --config-dir /etc/fluxpeer` and rpcd status
+return one object with `ok`, `joined`, and `status: [...]`. Each array item has
+`interface.name`, `interface.device_id`, `interface.control`, `interface.up`,
+and `peers`. Saved but disconnected members remain visible; `joined` describes
+saved membership, not whether a socket happens to exist. Overview and Subnets
+render every member separately and send its iface with lifecycle/route actions.
+Errors remain visible instead of reloading into a false successful state.
+
+`fluxpeer show --json` now always prints one JSON array, including `[]` when
+there are no status endpoints and a one-element array with `--iface`. Consumers
+of the old single-object output must read the array. Invalid/unreachable status
+endpoints fail visibly; JSON is printed only after the complete snapshot is
+collected. The rpcd membership inventory additionally includes disconnected
+members which have no status endpoint.
+
+Native enrollment and IPC operations have deadlines. Offline Down/Leave require
+exclusive ownership of the daemon endpoint and refuse an independently running
+member. A failed teardown keeps credentials. Errors after native removal (for
+example UCI commit or fw4 reload failure) explicitly report the remaining cleanup;
+they do not claim a successful leave. Inspect the reported iface and repair the
+remaining UCI/firewall state before retrying enrollment with that interface.
+
+Local regression fixtures (no real nodes or router changes):
+
+```sh
+python3 test/membership-contract.py
+node test/luci-membership.js
+node test/luci-routes.js
+```
+
+Live multi-network enrollment, procd lifecycle and fw4 packet behavior remain
+part of M-C router QA.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSD-3-Clause
 'use strict';
 'require view';
 'require rpc';
@@ -19,18 +20,21 @@ var callJoin = rpc.declare({
 var callLeave = rpc.declare({
 	object: 'fluxpeer',
 	method: 'leave',
+	params: [ 'iface' ],
 	expect: { '': {} }
 });
 
 var callUp = rpc.declare({
 	object: 'fluxpeer',
 	method: 'up',
+	params: [ 'iface' ],
 	expect: { '': {} }
 });
 
 var callDown = rpc.declare({
 	object: 'fluxpeer',
 	method: 'down',
+	params: [ 'iface' ],
 	expect: { '': {} }
 });
 
@@ -115,13 +119,14 @@ function peerRows(status) {
 function identityRows(status) {
 	var payload = findStatusPayload(status);
 	var iface = payload.interface || payload;
-	var enabled = status && status.enabled === true;
+	var enabled = iface.up === true;
 	var joined = status && status.joined === true;
 
 	return [
 		[ _('State'), joined ? (enabled ? _('Up') : _('Joined, down')) : _('Not joined') ],
+		[ _('Interface'), pick(iface, [ 'name' ], '-') ],
 		[ _('Network'), pick(payload, [ 'network', 'network_id', 'network_name' ], '-') ],
-		[ _('Overlay'), pick(payload, [ 'overlay', 'overlay_ip', 'address', 'iface_ipv4' ], '-') ],
+		[ _('Overlay'), pick(iface, [ 'overlay', 'overlay_ip', 'address', 'iface_ipv4' ], '-') ],
 		[ _('Device'), pick(iface, [ 'device_id', 'device', 'node_id' ], '-') ],
 		[ _('Control'), pick(iface, [ 'control', 'control_server' ], '-') ]
 	];
@@ -161,7 +166,7 @@ function notifyResult(promise, success) {
 		if (res && res.ok === false)
 			throw new Error(res.message || _('Request failed'));
 		ui.addNotification(null, E('p', {}, success), 'info');
-		return callStatus();
+		return true;
 	}).catch(function(err) {
 		ui.addNotification(null, E('p', {}, err.message || String(err)), 'danger');
 	});
@@ -186,8 +191,8 @@ function renderJoin() {
 			ui.addNotification(null, E('p', {}, _('Invite token is required.')), 'warning');
 			return;
 		}
-		notifyResult(callJoin(t, name.value.trim()), _('Join request submitted.')).then(function() {
-			window.location.reload();
+		notifyResult(callJoin(t, name.value.trim()), _('Join request submitted.')).then(function(ok) {
+			if (ok) window.location.reload();
 		});
 	});
 
@@ -200,25 +205,26 @@ function renderJoin() {
 }
 
 function renderStatus(status) {
+	var iface = (findStatusPayload(status).interface || {}).name;
 	var upButton = E('button', { 'class': 'btn cbi-button cbi-button-apply' }, _('Up'));
 	var downButton = E('button', { 'class': 'btn cbi-button cbi-button-reset' }, _('Down'));
 	var leaveButton = E('button', { 'class': 'btn cbi-button cbi-button-remove' }, _('Leave'));
 
 	upButton.addEventListener('click', function() {
-		notifyResult(callUp(), _('Service start requested.')).then(function() {
-			window.location.reload();
+		notifyResult(callUp(iface), _('Membership connected.')).then(function(ok) {
+			if (ok) window.location.reload();
 		});
 	});
 	downButton.addEventListener('click', function() {
-		notifyResult(callDown(), _('Service stop requested.')).then(function() {
-			window.location.reload();
+		notifyResult(callDown(iface), _('Membership disconnected.')).then(function(ok) {
+			if (ok) window.location.reload();
 		});
 	});
 	leaveButton.addEventListener('click', function() {
 		if (!window.confirm(_('Leave this mesh on this router?')))
 			return;
-		notifyResult(callLeave(), _('Leave request submitted.')).then(function() {
-			window.location.reload();
+		notifyResult(callLeave(iface), _('Leave request submitted.')).then(function(ok) {
+			if (ok) window.location.reload();
 		});
 	});
 
@@ -256,7 +262,7 @@ function renderDiagnostics(log) {
 return view.extend({
 	load: function() {
 		return Promise.all([
-			callStatus().catch(function() { return { ok: true, joined: false, state: 'not_joined' }; }),
+			callStatus().catch(function() { return { ok: false, message: 'Unable to read membership status' }; }),
 			callLog().catch(function() { return { ok: true, log: '' }; })
 		]);
 	},
@@ -264,15 +270,16 @@ return view.extend({
 	render: function(data) {
 		var status = data[0] || {};
 		var log = data[1] || {};
-		var joined = status.joined === true || !!status.status;
-
-		return E('div', { 'class': 'cbi-map' }, [
-			E('h2', {}, _('fluxpeer')),
-			E('div', { 'class': 'cbi-map-descr' }, _('Mesh subnet router')),
-			joined ? renderStatus(status) : renderJoin(),
-			renderPeers(status),
-			renderDiagnostics(log)
-		]);
+		var members = asArray(status.status);
+		var sections = [ E('h2', {}, _('fluxpeer')), renderJoin() ];
+		if (status.ok === false)
+			sections.push(E('p', { 'class': 'alert-message error' }, status.message || _('Unable to read status')));
+		members.forEach(function(member) {
+			var current = { joined: true, status: member };
+			sections.push(renderStatus(current), renderPeers(current));
+		});
+		sections.push(renderDiagnostics(log));
+		return E('div', { 'class': 'cbi-map' }, sections);
 	},
 
 	handleSaveApply: null,

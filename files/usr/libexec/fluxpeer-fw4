@@ -81,6 +81,7 @@ case "${1:-}" in
 		fi
 		for file in "${2:-/etc/fluxpeer}"/*.json; do
 			[ -f "$file" ] || continue
+			case "$file" in *.carriers.json) continue;; esac
 			tun=$(jsonfilter -i "$file" -e '@.tun_name')
 			id=$(id_for "$tun")
 			veto=$(get "firewall.fluxpeer_block_$id.enabled" || printf 1)
@@ -104,6 +105,21 @@ case "${1:-}" in
 		members=$(get firewall.fluxpeer.device || true)
 		case " $members " in *" $2 "*) member "$2" 1; wan;; esac
 		;;
+	forget)
+		valid_iface "${2:-}" || exit 1
+		id=$(id_for "$2")
+		delete "firewall.fluxpeer_block_$id"
+		for field in device network; do
+			current=$(get "firewall.fluxpeer.$field" || true)
+			case " $current " in *" $2 "*) uci del_list "firewall.fluxpeer.$field=$2";; esac
+		done
+		wan
+		if [ -z "$(get firewall.fluxpeer.device || true)" ]; then
+			delete firewall.fluxpeer_lan
+			delete firewall.fluxpeer
+			rm -f "$READY"
+		fi
+		;;
 	cleanup)
 		rm -f "$READY"
 		for tun in $(get firewall.fluxpeer.device || true); do
@@ -114,7 +130,7 @@ case "${1:-}" in
 		delete firewall.fluxpeer_lan
 		delete firewall.fluxpeer
 		;;
-	*) echo 'usage: fluxpeer-fw4 prepare [config-dir] | exit-up TUN | exit-down TUN | cleanup' >&2; exit 2;;
+	*) echo 'usage: fluxpeer-fw4 prepare [config-dir] | exit-up TUN | exit-down TUN | forget TUN | cleanup' >&2; exit 2;;
 esac
 uci commit firewall
 # fw4 reload is atomic. Failure remains visible and the same action can be retried.

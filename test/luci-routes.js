@@ -16,7 +16,7 @@ const view = new Function('view', 'rpc', 'ui', 'uci', 'E', '_', 'window', source
         calls.push([spec.method, ...args]);
         if (spec.method === 'status') return status;
         if (failure) return { ok: false, message: 'control rejected request' };
-        return { ok: true, iface: 'fp7', routes };
+        return { ok: true, iface: spec.method === 'routes' ? args[0] : 'fp7', routes };
     } },
     { addNotification: (_, text, level) => notifications.push([text, level]) },
     { load: async () => {}, sections: () => [] }, E, x => x,
@@ -50,5 +50,14 @@ function nodes(tree) {
     assert(JSON.stringify(failed).includes('control rejected request'));
     assert(!nodes(failed).some(n => n.children === 'Advertise' || n.children === 'Unadvertise'));
     assert(nodes(failed).some(n => n.children === 'Veto provider'), 'local provider controls remain available');
+    failure = false;
+    status.status = [status.status, { interface: { name: 'fp8', device_id: 'dev-8', up: false } }];
+    calls = [];
+    const multi = view.render(await view.load());
+    assert.deepEqual(calls, [['status'], ['routes', 'fp7'], ['routes', 'fp8']]);
+    const secondWithdraw = nodes(multi).filter(n => n.tag === 'button' && n.children === 'Unadvertise')[1];
+    secondWithdraw.handlers.click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(calls.at(-1), ['unadvertise', '192.168.8.0/24', 'fp8']);
     console.log('PASS: route approval states, iface routing, visible failure and no false success reload');
 })().catch(error => { console.error(error); process.exitCode = 1; });

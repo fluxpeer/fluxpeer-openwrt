@@ -326,16 +326,27 @@ function renderExit(status) {
 
 return view.extend({
 	load: function() {
-		return callStatus().then(function(status) {
-			return Promise.all([
-				Promise.resolve(status),
-				callRoutes(memberIface(status)).catch(function(err) { return { ok: false, message: err.message || String(err) }; }),
-				uci.load('network').then(function() { return localSubnets(); }).catch(function() { return []; })
-			]);
-		});
+		return Promise.all([callStatus(), uci.load('network').then(localSubnets).catch(function() { return []; })])
+			.then(function(values) {
+				var status = values[0];
+				if (status.ok === false) throw new Error(status.message || _('Unable to read status'));
+				return Promise.all(asArray(status.status).map(function(member) {
+					var current = { status: member };
+					return callRoutes(memberIface(current)).catch(function(err) { return { ok: false, message: err.message || String(err) }; })
+						.then(function(routes) { return [current, routes, values[1]]; });
+				}));
+			});
 	},
 
-	render: function(data) {
+	render: function(members) {
+		var self = this;
+		if (!members.length) return E('p', {}, _('No memberships. Join a network first.'));
+		return E('div', {}, members.map(function(data) {
+			return E('section', {}, [E('h2', {}, memberIface(data[0])), self.renderMember(data)]);
+		}));
+	},
+
+	renderMember: function(data) {
 		var status = data[0] || {};
 		var routeData = data[1] || {};
 		var routes = routeList(routeData);

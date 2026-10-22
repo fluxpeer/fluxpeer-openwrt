@@ -80,6 +80,7 @@ service_stopped() {
 	/usr/libexec/fluxpeer-fw4 cleanup || result=1
 	for file in "$CONFIG_DIR"/*.json; do
 		[ -f "$file" ] || continue
+		case "$file" in *.carriers.json) continue;; esac
 		tun=$(jsonfilter -i "$file" -e '@.tun_name') || { result=1; continue; }
 		"$PROG" fw-selftest down --phys '' --tun "$tun" || result=1
 	done
